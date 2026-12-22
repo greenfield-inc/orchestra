@@ -2,8 +2,9 @@
 
 This directory is the versioned source of truth for the always-on Mac Mini.
 It installs the command-line Tailscale system daemon, tmux, SSH hardening,
-power/session settings, Remote Management (ARD), and a tunnel-gated Cloud
-Logging heartbeat. It is orchestra-only and is not copied by either sync script.
+power/session settings, Remote Management (ARD), a tunnel-gated Cloud
+Logging heartbeat, and the operator's Go build cache settings. It is
+orchestra-only and is not copied by either sync script.
 
 ## Safety rules
 
@@ -87,6 +88,22 @@ Management cannot be enabled through `kickstart`, use the conditional
 click-list step. Re-run `apply.sh` after completing handoffs; an already configured
 machine reports every item as `already-correct`.
 
+### Go settings only
+
+`apply.sh` also runs `apply-user.sh`, which needs no sudo and can be run
+alone after the rsync above (it takes `--dry-run` too):
+
+```bash
+ssh <mini-alias> 'bash ~/mac-mini-setup/apply-user.sh'
+```
+
+It sets `GOFLAGS=-trimpath`, so worktrees share build cache entries, and
+installs the hourly `local.go-cache-trim` LaunchAgent. When the cache passes
+30 GB, the job deletes the oldest entries down to 20 GB; it logs to
+`~/Library/Logs/go-cache-trim.log`. It is a LaunchAgent, so after a restart
+it runs only once the operator has logged in to the desktop. The plist holds
+absolute home paths; `apply-user.sh` refuses to run for another account.
+
 ## Verify and operate
 
 Use the commands in [docs/click-list.md](docs/click-list.md), then verify the
@@ -101,6 +118,8 @@ ssh <mini-alias> 'tailscale status'
 ssh <mini-alias> 'command -v tmux'
 ssh <mini-alias> 'pgrep -x ARDAgent'
 ssh <mini-alias> 'dscl . -read /Users/$(id -un) naprivs'
+ssh <mini-alias> 'go env GOFLAGS'
+ssh <mini-alias> 'launchctl print gui/$(id -u)/local.go-cache-trim'
 nc -z <mini-address> 5900
 ```
 
@@ -125,7 +144,9 @@ After a restart, run the daemon's simulator probe before any GUI login; see
 ## Layout
 
 - `apply.sh` - idempotent Mini configuration.
-- `bin/` - MacBook restart/update wrappers and the installed heartbeat.
-- `launchd/` - system heartbeat LaunchDaemon.
+- `apply-user.sh` - its no-sudo part: Go settings for the operator account.
+- `bin/` - MacBook restart/update wrappers, the installed heartbeat, and the
+  Go cache trim.
+- `launchd/` - system heartbeat LaunchDaemon and the Go cache trim LaunchAgent.
 - `gcp/` - idempotent Cloud Logging/Monitoring provisioning.
 - `docs/click-list.md` - GUI handoffs and their read-back checks.
