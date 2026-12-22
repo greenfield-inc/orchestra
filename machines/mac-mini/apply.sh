@@ -46,6 +46,12 @@ print_summary() {
   done
 }
 
+apply_user_settings() {
+  local output name status
+  output=$("$SCRIPT_DIR/apply-user.sh" "$@") || fail "apply-user.sh failed"
+  while read -r name status; do record "$name" "$status"; done <<<"$output"
+}
+
 clean_zsh_has_tmux() {
   # The command is evaluated by zsh after it reads the managed system zshenv.
   # shellcheck disable=SC2016
@@ -158,6 +164,8 @@ dry_run_inventory() {
   else
     record heartbeat would-apply
   fi
+
+  apply_user_settings --dry-run
 
   print_summary
 }
@@ -365,5 +373,7 @@ else
   sudo launchctl print system/com.dcouple.heartbeat >/dev/null 2>&1 || fail "heartbeat LaunchDaemon did not verify"
   if (( heartbeat_changed )); then record heartbeat applied; else record heartbeat already-correct; fi
 fi
+
+apply_user_settings
 
 print_summary

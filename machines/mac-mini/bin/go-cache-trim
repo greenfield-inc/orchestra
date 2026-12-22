@@ -1,0 +1,22 @@
+#!/usr/bin/perl
+# Keeps Go's build cache small. Go itself only drops entries unused for 5 days.
+# Over MAX GB: delete the oldest entries until KEEP GB, never one used in the last 2 hours.
+# Also deletes go-build*/go-link-* temp folders older than a day that no process uses.
+# Run by ~/Library/LaunchAgents/local.go-cache-trim.plist. --dry-run only reports.
+use strict; use warnings; use File::Path 'remove_tree';
+my ($MAX,$KEEP)=(30,20); my $GB=2**30; my $dry=grep {$_ eq '--dry-run'} @ARGV; my $now=time;
+my $cache="$ENV{HOME}/Library/Caches/go-build"; my (@old,$total); $total=0;
+for my $i (0..255) { my $d=sprintf "%s/%02x",$cache,$i; opendir(my $h,$d) or next;
+  for my $f (readdir $h) { next unless $f=~/^[0-9a-f]{64}-[ad]$/;   # cache files only
+    my @s=lstat("$d/$f") or next; next unless -f _; my $b=$s[12]*512; $total+=$b;
+    # Go refreshes the time of an entry in use at most once an hour, so 3h here means unused for 2h.
+    push @old,[$s[9],$b,"$d/$f"] if $now-$s[9]>3*3600; } }
+my ($freed,$n)=(0,0);
+if ($total>$MAX*$GB) { for my $e (sort {$a->[0]<=>$b->[0]} @old) { last if $total-$freed<=$KEEP*$GB;
+  next unless $dry || unlink $e->[2]; $freed+=$e->[1]; $n++; } }
+my $tmp=`/usr/bin/getconf DARWIN_USER_TEMP_DIR`; chomp $tmp; $tmp=~s{/$}{}; my $t=0;
+my @dirs=grep { my @s=lstat $_; @s && -d _ && $s[4]==$< && $now-$s[9]>86400 } map { glob "$_/go-build[0-9]* $_/go-link-[0-9]*" } ($tmp,'/private/tmp');
+if (@dirs) { my $used=`/bin/ps axo command; /usr/sbin/lsof -nP -u $< -Fn 2>/dev/null`;
+  if (length $used>1000) { for my $d (@dirs) { my ($base)=$d=~m{([^/]+)$}; next if $used=~/\Q$base\E(?!\d)/; $t++; remove_tree($d) unless $dry; } } }
+my @l=localtime; printf "%04d-%02d-%02d %02d:%02d %scache %.1f GB, removed %.1f GB (%d files) and %d temp folders\n",
+  $l[5]+1900,$l[4]+1,@l[3,2,1],$dry?'DRY RUN ':'',$total/$GB,$freed/$GB,$n,$t;
